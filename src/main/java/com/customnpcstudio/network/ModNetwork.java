@@ -58,6 +58,7 @@ public class ModNetwork {
         CompoundTag nt = new CompoundTag();
         nt.putString("Id", node.id);
         nt.putString("Text", node.text.replace("{player}", sp.getName().getString()));
+        nt.putString("Sound", node.sound == null ? "" : node.sound);
         ListTag opts = new ListTag();
         for (int i = 0; i < node.options.size(); i++) {
             DialogueOption o = node.options.get(i);
