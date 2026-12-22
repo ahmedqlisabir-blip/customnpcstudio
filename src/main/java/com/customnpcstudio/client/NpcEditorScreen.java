@@ -22,7 +22,7 @@ public class NpcEditorScreen extends Screen {
     private final int entityId;
     private final CompoundTag cfg;
     private final List<String> templates = new ArrayList<>();
-    private final List<String[]> worldNpcs = new ArrayList<>(); // [id, name]
+    private final List<String[]> worldNpcs = new ArrayList<>();
     private final List<DialogueNode> nodes = new ArrayList<>();
     private final List<QuestData> quests = new ArrayList<>();
     private final List<BlockPos> waypoints = new ArrayList<>();
@@ -30,9 +30,8 @@ public class NpcEditorScreen extends Screen {
     private int tab = 0, nIdx = 0, oIdx = 0, aIdx = 0, qIdx = 0, objIdx = 0, tplIdx = 0;
     private int px, py, pw, ph;
 
-    // Виджеты по вкладкам
     private EditBox bName, bSkin, bScale, bRadius, bPause;
-    private EditBox bNodeId, bNodeText, bOptLbl, bOptTag, bOptFlag, bOptQD, bOptItem, bOptCnt, bActTgt, bActCnt;
+    private EditBox bNodeId, bNodeSound, bNodeText, bOptLbl, bOptTag, bOptFlag, bOptQD, bOptItem, bOptCnt, bActTgt, bActCnt;
     private EditBox bQId, bQTitle, bQDesc, bQXp, bQFlag, bQD1, bQD2, bQD3, bObjTgt, bObjCnt, bOx, bOy, bOz, bOr;
     private EditBox bTplName;
 
@@ -72,7 +71,9 @@ public class NpcEditorScreen extends Screen {
             cfg.putInt("Pause", Math.max(0, Math.min(1200, parseInt(bPause.getValue(), 40))));
         } else if (tab == 2 && !nodes.isEmpty() && bNodeId != null) {
             DialogueNode n = nodes.get(nIdx);
-            n.id = bNodeId.getValue().trim(); n.text = bNodeText.getValue();
+            n.id = bNodeId.getValue().trim();
+            n.sound = bNodeSound.getValue().trim();
+            n.text = bNodeText.getValue();
             if (!n.options.isEmpty() && bOptLbl != null) {
                 DialogueOption o = n.options.get(oIdx);
                 o.label = bOptLbl.getValue(); o.tag = bOptTag.getValue();
@@ -119,11 +120,10 @@ public class NpcEditorScreen extends Screen {
     @Override
     protected void init() {
         clearWidgets();
-        bName = null; bRadius = null; bNodeId = null; bOptLbl = null; bActTgt = null; bQId = null; bObjTgt = null;
+        bName = null; bRadius = null; bNodeId = null; bNodeSound = null; bOptLbl = null; bActTgt = null; bQId = null; bObjTgt = null;
         pw = Math.min(392, width - 16); ph = Math.min(238, height - 16);
         px = (width - pw) / 2; py = (height - ph) / 2;
 
-        // Вкладки
         int tw = (pw - 20) / TABS.length;
         for (int i = 0; i < TABS.length; i++) {
             final int ti = i;
@@ -137,7 +137,6 @@ public class NpcEditorScreen extends Screen {
         else if (tab == 3) initQuests(x, y);
         else initTemplates(x, y);
 
-        // Нижняя панель
         btn(px + 10, py + ph - 24, 90, 17, "Сохранить", b -> ModNetwork.CH.sendToServer(new ModNetwork.C2SSaveConfig(entityId, buildPayload())));
         btn(px + 106, py + ph - 24, 95, 17, "Тест игрока", b -> {
             ModNetwork.CH.sendToServer(new ModNetwork.C2SSaveConfig(entityId, buildPayload()));
@@ -203,7 +202,8 @@ public class NpcEditorScreen extends Screen {
         if (nodes.isEmpty()) return;
 
         DialogueNode n = nodes.get(nIdx);
-        bNodeId = box(x + 186, y, 178, 15, n.id, 48);
+        bNodeId = box(x + 170, y, 76, 15, n.id, 48);
+        bNodeSound = box(x + 284, y, 80, 15, n.sound, 64);
         bNodeText = box(x + 48, y + 20, 316, 15, n.text, 280);
 
         btn(x, y + 42, 18, 16, "<", b -> { flush(); if (!n.options.isEmpty()) oIdx = (oIdx - 1 + n.options.size()) % n.options.size(); aIdx = 0; init(); });
@@ -217,10 +217,10 @@ public class NpcEditorScreen extends Screen {
         btn(x + 162, y + 42, 92, 16, "Ик: " + o.icon.label, b -> { flush(); o.icon = o.icon.next(); init(); });
         bOptLbl = box(x + 42, y + 62, 174, 15, o.label, 120);
         bOptTag = box(x + 252, y + 62, 112, 15, o.tag, 64);
-        bOptFlag = box(x + 42, y + 81, 84, 15, o.reqFlag, 48);
-        bOptQD = box(x + 170, y + 81, 78, 15, o.reqQuestDone, 48);
-        bOptItem = box(x + 252, y + 81, 82, 15, o.reqItemId, 64);
-        bOptCnt = box(x + 338, y + 81, 26, 15, String.valueOf(o.reqItemCount), 4);
+        bOptFlag = box(x + 32, y + 81, 68, 15, o.reqFlag, 48);
+        bOptQD = box(x + 124, y + 81, 64, 15, o.reqQuestDone, 48);
+        bOptItem = box(x + 208, y + 81, 120, 15, o.reqItemId, 80);
+        bOptCnt = box(x + 332, y + 81, 32, 15, String.valueOf(o.reqItemCount), 4);
 
         btn(x, y + 105, 18, 16, "<", b -> { flush(); if (!o.actions.isEmpty()) aIdx = (aIdx - 1 + o.actions.size()) % o.actions.size(); init(); });
         btn(x + 20, y + 105, 18, 16, ">", b -> { flush(); if (!o.actions.isEmpty()) aIdx = (aIdx + 1) % o.actions.size(); init(); });
@@ -333,15 +333,19 @@ public class NpcEditorScreen extends Screen {
             if (nodes.isEmpty()) {
                 g.drawString(font, "Нажмите «+ Нода», чтобы создать первый диалог.", x, y + 28, DiscoStyle.TEXT_MUTED, false);
             } else {
-                g.drawString(font, "ID:", x + 156, y + 4, DiscoStyle.TEXT_MUTED, false);
+                g.drawString(font, "ID:", x + 152, y + 4, DiscoStyle.TEXT_MUTED, false);
+                g.drawString(font, "Звук:", x + 252, y + 4, DiscoStyle.TEXT_MUTED, false);
                 g.drawString(font, "Текст:", x, y + 23, DiscoStyle.TEXT_MUTED, false);
                 DialogueNode n = nodes.get(nIdx);
                 if (!n.options.isEmpty()) {
+                    int safeO = Math.min(oIdx, n.options.size() - 1);
                     g.drawString(font, "Ответ:", x, y + 65, DiscoStyle.TEXT_MUTED, false);
                     g.drawString(font, "Тег:", x + 224, y + 65, DiscoStyle.TEXT_MUTED, false);
                     g.drawString(font, "Флаг:", x, y + 84, DiscoStyle.TEXT_MUTED, false);
-                    g.drawString(font, "Квест:", x + 132, y + 84, DiscoStyle.TEXT_MUTED, false);
-                    g.drawString(font, "Цель:", x, y + 128, DiscoStyle.TEXT_MUTED, false);
+                    g.drawString(font, "Кв:", x + 104, y + 84, DiscoStyle.TEXT_MUTED, false);
+                    g.drawString(font, "П:", x + 194, y + 84, DiscoStyle.TEXT_MUTED, false);
+                    if (!n.options.get(safeO).actions.isEmpty())
+                        g.drawString(font, "Цель:", x, y + 128, DiscoStyle.TEXT_MUTED, false);
                 }
             }
         } else if (tab == 3) {
