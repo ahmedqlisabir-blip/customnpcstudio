@@ -143,12 +143,14 @@ public final class NpcData {
     public static class DialogueNode {
         public String id = "start";
         public String text = "Что вас сюда привело?";
+        public String sound = "";
         public List<DialogueOption> options = new ArrayList<>();
 
         public CompoundTag save() {
             CompoundTag t = new CompoundTag();
             t.putString("Id", id);
             t.putString("Text", text);
+            t.putString("Sound", sound == null ? "" : sound);
             ListTag list = new ListTag();
             for (DialogueOption o : options) list.add(o.save());
             t.put("Options", list);
@@ -159,6 +161,7 @@ public final class NpcData {
             DialogueNode n = new DialogueNode();
             n.id = t.getString("Id");
             n.text = t.getString("Text");
+            n.sound = t.getString("Sound");
             ListTag list = t.getList("Options", Tag.TAG_COMPOUND);
             for (int i = 0; i < list.size(); i++) n.options.add(DialogueOption.load(list.getCompound(i)));
             return n;
