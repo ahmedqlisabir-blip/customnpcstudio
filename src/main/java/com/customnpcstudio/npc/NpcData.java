@@ -56,7 +56,8 @@ public final class NpcData {
         OPEN_NODE("Диалог"), CLOSE("Закрыть"), OPEN_TRADE("Торг"),
         OPEN_QUESTS("Квесты"), START_QUEST("Дать квест"), COMPLETE_QUEST("Сдать квест"),
         SET_FLAG("Дать флаг"), REMOVE_FLAG("Убрать флаг"),
-        CONSUME_ITEM("Забрать предм."), GIVE_ITEM("Выдать предм.");
+        CONSUME_ITEM("Забрать предм."), GIVE_ITEM("Выдать предм."),
+        CHECK_2D6("Кубик 2d6");
         public final String label;
         ActionType(String label) { this.label = label; }
         public ActionType next() { return values()[(ordinal() + 1) % values().length]; }
