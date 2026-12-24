@@ -21,6 +21,7 @@ import net.minecraftforge.network.NetworkRegistry;
 import net.minecraftforge.network.PacketDistributor;
 import net.minecraftforge.network.simple.SimpleChannel;
 
+import java.lang.reflect.Method;
 import java.util.UUID;
 import java.util.function.Supplier;
 
@@ -48,6 +49,13 @@ public class ModNetwork {
 
     public static void toPlayer(ServerPlayer sp, Object msg) { CH.send(PacketDistributor.PLAYER.with(() -> sp), msg); }
 
+    // Вызывается из noirkit после завершения броска кубиков 2d6
+    public static void openDialogueById(ServerPlayer sp, int entityId, String nodeId) {
+        if (sp != null && sp.level().getEntity(entityId) instanceof CustomNpcEntity npc) {
+            sendOpenDialogue(sp, npc, nodeId);
+        }
+    }
+
     public static void sendOpenHub(ServerPlayer sp, CustomNpcEntity npc) {
         toPlayer(sp, new S2CHub(npc.getId(), npc.getDisplayNameString(), npc.getModuleFlags(), sp.hasPermissions(2)));
     }
@@ -64,10 +72,7 @@ public class ModNetwork {
             DialogueOption o = node.options.get(i);
             if (!npc.isOptionVisible(sp, o)) continue;
             CompoundTag ot = new CompoundTag();
-            ot.putInt("RealIdx", i);
-            ot.putString("Label", o.label);
-            ot.putString("Tag", o.tag);
-            ot.putString("Icon", o.icon.name());
+            ot.putInt("RealIdx", i); ot.putString("Label", o.label); ot.putString("Tag", o.tag); ot.putString("Icon", o.icon.name());
             opts.add(ot);
         }
         nt.put("Options", opts);
@@ -75,32 +80,26 @@ public class ModNetwork {
     }
 
     public static void sendOpenQuests(ServerPlayer sp, CustomNpcEntity npc) {
-        CompoundTag root = new CompoundTag();
-        ListTag list = new ListTag();
+        CompoundTag root = new CompoundTag(); ListTag list = new ListTag();
         if (npc.level() instanceof ServerLevel sl) {
-            NpcWorldData wd = NpcWorldData.get(sl);
-            UUID pid = sp.getUUID();
+            NpcWorldData wd = NpcWorldData.get(sl); UUID pid = sp.getUUID();
             for (QuestData q : npc.quests) {
                 CompoundTag qt = q.save();
-                boolean done = wd.isCompleted(pid, q.id);
-                boolean act = wd.isActive(pid, q.id);
+                boolean done = wd.isCompleted(pid, q.id), act = wd.isActive(pid, q.id);
                 qt.putString("State", done ? "DONE" : act ? "ACTIVE" : "NEW");
                 if (act) {
                     NpcWorldData.QuestProgress qp = wd.playerData(pid).activeQuests.get(q.id);
                     ListTag progs = new ListTag();
                     for (int i = 0; i < q.objectives.size(); i++) {
                         QuestObjective o = q.objectives.get(i);
-                        int cur = o.type == ObjectiveType.FETCH_ITEMS ? NpcWorldData.countItem(sp, o.targetId) : qp.counts.get(i);
-                        progs.add(IntTag.valueOf(cur));
+                        progs.add(IntTag.valueOf(o.type == ObjectiveType.FETCH_ITEMS ? NpcWorldData.countItem(sp, o.targetId) : qp.counts.get(i)));
                     }
-                    qt.put("Prog", progs);
-                    qt.putBoolean("CanTurnIn", wd.areObjectivesMet(sp, qp));
+                    qt.put("Prog", progs); qt.putBoolean("CanTurnIn", wd.areObjectivesMet(sp, qp));
                 }
                 list.add(qt);
             }
         }
-        root.put("Quests", list);
-        toPlayer(sp, new S2CQuests(npc.getId(), npc.getDisplayNameString(), root));
+        root.put("Quests", list); toPlayer(sp, new S2CQuests(npc.getId(), npc.getDisplayNameString(), root));
     }
 
     public static void sendOpenEditor(ServerPlayer sp, CustomNpcEntity npc) {
@@ -115,28 +114,22 @@ public class ModNetwork {
     }
 
     private static boolean hasItems(Inventory inv, ItemStack cost) {
-        if (cost.isEmpty()) return true;
-        int need = cost.getCount();
+        if (cost.isEmpty()) return true; int need = cost.getCount();
         for (int i = 0; i < inv.getContainerSize(); i++) {
             ItemStack s = inv.getItem(i);
             if (!s.isEmpty() && ItemStack.isSameItemSameTags(s, cost)) need -= s.getCount();
         }
         return need <= 0;
     }
-
     private static void takeItems(Inventory inv, ItemStack cost) {
-        if (cost.isEmpty()) return;
-        int left = cost.getCount();
+        if (cost.isEmpty()) return; int left = cost.getCount();
         for (int i = 0; i < inv.getContainerSize() && left > 0; i++) {
             ItemStack s = inv.getItem(i);
-            if (!s.isEmpty() && ItemStack.isSameItemSameTags(s, cost)) {
-                int take = Math.min(left, s.getCount()); s.shrink(take); left -= take;
-            }
+            if (!s.isEmpty() && ItemStack.isSameItemSameTags(s, cost)) { int take = Math.min(left, s.getCount()); s.shrink(take); left -= take; }
         }
         inv.setChanged();
     }
 
-    // ---- S2C ----
     public record S2CHub(int id, String name, byte flags, boolean admin) {
         static void enc(S2CHub m, FriendlyByteBuf b) { b.writeInt(m.id); b.writeUtf(m.name); b.writeByte(m.flags); b.writeBoolean(m.admin); }
         static S2CHub dec(FriendlyByteBuf b) { return new S2CHub(b.readInt(), b.readUtf(), b.readByte(), b.readBoolean()); }
@@ -170,7 +163,6 @@ public class ModNetwork {
         }
     }
 
-    // ---- C2S ----
     public record C2SHubAction(int id, byte act) {
         static void enc(C2SHubAction m, FriendlyByteBuf b) { b.writeInt(m.id); b.writeByte(m.act); }
         static C2SHubAction dec(FriendlyByteBuf b) { return new C2SHubAction(b.readInt(), b.readByte()); }
@@ -213,6 +205,28 @@ public class ModNetwork {
                         case OPEN_TRADE -> openTrade = true;
                         case OPEN_QUESTS -> openQuests = true;
                         case CLOSE -> {}
+                        case CHECK_2D6 -> {
+                            String[] ps = a.target.split(":");
+                            String skill = ps.length > 0 && !ps[0].isEmpty() ? ps[0].trim() : "УБЕЖДЕНИЕ";
+                            int dc = 8, bonus = 0; String win = "", fail = "";
+                            try { if (ps.length > 1) dc = Math.max(2, Math.min(14, Integer.parseInt(ps[1].trim()))); } catch (Exception ignored) {}
+                            if (ps.length >= 5) {
+                                try { bonus = Integer.parseInt(ps[2].trim()); } catch (Exception ignored) {}
+                                win = ps[3].trim(); fail = ps[4].trim();
+                            } else {
+                                if (ps.length > 2) win = ps[2].trim();
+                                if (ps.length > 3) fail = ps[3].trim();
+                            }
+                            try {
+                                Class<?> cls = Class.forName("com.noirkit.NoirNetwork");
+                                Method met = cls.getMethod("openNpcDiceCheck",
+                                        ServerPlayer.class, int.class, String.class, int.class, int.class, String.class, String.class);
+                                met.invoke(null, sp, npc.getId(), skill, dc, bonus, win, fail);
+                                return;
+                            } catch (Exception ex) {
+                                sp.sendSystemMessage(Component.literal("§cДля проверки 2d6 установи мод noirkit!"));
+                            }
+                        }
                     }
                 }
                 if (openTrade) npc.openTrade(sp, false);
@@ -246,8 +260,7 @@ public class ModNetwork {
                 ServerPlayer sp = c.get().getSender();
                 if (sp == null || !sp.hasPermissions(2)) return;
                 if (sp.level().getEntity(m.id) instanceof CustomNpcEntity npc) {
-                    npc.loadConfig(m.cfg, false);
-                    sp.sendSystemMessage(Component.literal("§a[NPC] Настройки сохранены."));
+                    npc.loadConfig(m.cfg, false); sp.sendSystemMessage(Component.literal("§a[NPC] Настройки сохранены."));
                 }
             });
             c.get().setPacketHandled(true);
@@ -273,16 +286,14 @@ public class ModNetwork {
                 if (sp == null || !(sp.level() instanceof ServerLevel sl)) return;
                 if (!(sl.getEntity(m.id) instanceof CustomNpcEntity npc)) return;
                 if (m.realIdx < 0 || m.realIdx >= npc.tradeOffers.size()) return;
-                TradeOffer o = npc.tradeOffers.get(m.realIdx);
-                NpcWorldData wd = NpcWorldData.get(sl);
+                TradeOffer o = npc.tradeOffers.get(m.realIdx); NpcWorldData wd = NpcWorldData.get(sl);
                 String useKey = npc.getNpcId() + ":" + m.realIdx;
                 int used = wd.playerData(sp.getUUID()).tradeUses.getOrDefault(useKey, 0);
                 if (!wd.hasFlag(sp.getUUID(), o.requiredFlag) || !wd.isCompleted(sp.getUUID(), o.requiredQuestId)) return;
                 if (o.maxUses > 0 && used >= o.maxUses) return;
                 if (o.result.isEmpty() || !hasItems(sp.getInventory(), o.costA) || !hasItems(sp.getInventory(), o.costB)) return;
                 takeItems(sp.getInventory(), o.costA); takeItems(sp.getInventory(), o.costB);
-                ItemStack res = o.result.copy();
-                if (!sp.getInventory().add(res)) sp.drop(res, false);
+                ItemStack res = o.result.copy(); if (!sp.getInventory().add(res)) sp.drop(res, false);
                 if (o.maxUses > 0) { wd.playerData(sp.getUUID()).tradeUses.put(useKey, used + 1); wd.setDirty(); }
                 npc.openTrade(sp, false);
             });
@@ -298,19 +309,11 @@ public class ModNetwork {
                 if (sp == null || !sp.hasPermissions(2)) return;
                 if (!(sp.containerMenu instanceof NpcTradeMenu menu) || !menu.editorMode || menu.entityId != m.id) return;
                 if (!(sp.level().getEntity(m.id) instanceof CustomNpcEntity npc)) return;
-                npc.tradeOffers.clear();
-                ListTag ml = m.meta.getList("Meta", Tag.TAG_COMPOUND);
+                npc.tradeOffers.clear(); ListTag ml = m.meta.getList("Meta", Tag.TAG_COMPOUND);
                 for (int i = 0; i < CustomNpcEntity.MAX_TRADES; i++) {
                     TradeOffer o = new TradeOffer();
-                    o.costA = menu.ghostInv.getItem(i * 3).copy();
-                    o.costB = menu.ghostInv.getItem(i * 3 + 1).copy();
-                    o.result = menu.ghostInv.getItem(i * 3 + 2).copy();
-                    if (i < ml.size()) {
-                        CompoundTag mt = ml.getCompound(i);
-                        o.maxUses = Math.max(0, mt.getInt("MaxUses"));
-                        o.requiredFlag = mt.getString("ReqFlag").trim();
-                        o.requiredQuestId = mt.getString("ReqQuest").trim();
-                    }
+                    o.costA = menu.ghostInv.getItem(i * 3).copy(); o.costB = menu.ghostInv.getItem(i * 3 + 1).copy(); o.result = menu.ghostInv.getItem(i * 3 + 2).copy();
+                    if (i < ml.size()) { CompoundTag mt = ml.getCompound(i); o.maxUses = Math.max(0, mt.getInt("MaxUses")); o.requiredFlag = mt.getString("ReqFlag").trim(); o.requiredQuestId = mt.getString("ReqQuest").trim(); }
                     npc.tradeOffers.add(o);
                 }
                 sp.sendSystemMessage(Component.literal("§a[NPC] Торговля сохранена."));
@@ -326,9 +329,7 @@ public class ModNetwork {
                 ServerPlayer sp = c.get().getSender();
                 if (sp == null || !sp.hasPermissions(2) || !(sp.level() instanceof ServerLevel sl)) return;
                 if (!(sl.getEntity(m.id) instanceof CustomNpcEntity npc)) return;
-                NpcWorldData wd = NpcWorldData.get(sl);
-                String n = m.name.trim();
-                if (n.isEmpty()) return;
+                NpcWorldData wd = NpcWorldData.get(sl); String n = m.name.trim(); if (n.isEmpty()) return;
                 if (m.op == 0) { wd.saveTemplate(n, npc.saveConfig(false)); sp.sendSystemMessage(Component.literal("§a[NPC] Шаблон сохранён: " + n)); }
                 else if (m.op == 1) { CompoundTag t = wd.getTemplate(n); if (t != null) npc.loadConfig(t, false); }
                 else if (m.op == 2) wd.deleteTemplate(n);
